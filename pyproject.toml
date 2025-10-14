@@ -20,7 +20,7 @@ dependencies = [
 
 [project.scripts]
 chord-explorer-cli = "chord_explorer.cli_chord_explorer:main"
-chord-explorer-gui = "chord_explorer.interactive_chord_explorer:main"
+chord-explorer-gui = "chord_explorer.gui_chord_explorer:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

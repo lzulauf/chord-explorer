@@ -365,7 +365,7 @@ class InteractiveChordExplorer:
             'q': 'dim', 'w': 'min', 'e': 'maj', 'r': 'sus'
         }
         self.extension_keys = {
-            'a': '11', 's': 'm7', 'd': 'M7', 'f': '9'
+            'a': '6', 's': 'm7', 'd': 'M7', 'f': '9'
         }
         self.note_keys = {
             # Natural notes (white keys)
@@ -616,7 +616,7 @@ class InteractiveChordExplorer:
         
         # Create extension buttons (bottom row)  
         self.extension_buttons = {}
-        extensions = [('11', '11'), ('m7', 'm7'), ('M7', 'M7'), ('9', '9')]
+    extensions = [('6', '6'), ('m7', 'm7'), ('M7', 'M7'), ('9', '9')]
         
         for i, (label, value) in enumerate(extensions):
             btn = tk.Button(
@@ -1182,8 +1182,8 @@ class InteractiveChordExplorer:
         additions = []
         omissions = []
         
-        if '11' in self.selected_extensions:
-            extensions.append(ChordExtension.ELEVENTH)
+        if '6' in self.selected_extensions:
+            extensions.append(ChordExtension.SIXTH)
         
         if 'm7' in self.selected_extensions:
             extensions.append(ChordExtension.SEVENTH)

@@ -37,7 +37,7 @@ class ChordExplorer:
         # Current chord state
         self.selected_root: Optional[str] = None
         self.selected_quality: Optional[str] = None  # 'dim', 'min', 'maj', 'sus'
-        self.selected_extensions: Set[str] = set()  # {'11', 'm7', 'M7', '9'}
+        self.selected_extensions: Set[str] = set()  # {'6', 'm7', 'M7', '9'}
         self.high_octave_selected: bool = False
         
         # Playback state
@@ -69,7 +69,7 @@ class ChordExplorer:
             'q': 'dim', 'w': 'min', 'e': 'maj', 'r': 'sus'
         }
         self.extension_keys = {
-            'a': '11', 's': 'm7', 'd': 'M7', 'f': '9'
+            'a': '6', 's': 'm7', 'd': 'M7', 'f': '9'
         }
         self.note_keys = {
             # Natural notes (white keys)
@@ -141,7 +141,7 @@ class ChordExplorer:
     
     # Extension management
     def toggle_extension(self, extension: str) -> None:
-        """Toggle a chord extension ('11', 'm7', 'M7', '9')."""
+        """Toggle a chord extension ('6', 'm7', 'M7', '9')."""
         if extension in self.selected_extensions:
             self.selected_extensions.remove(extension)
         else:
@@ -293,7 +293,7 @@ class ChordExplorer:
         
         # Map extension strings to ChordExtension enum
         extension_map = {
-            '11': ChordExtension.ELEVENTH,
+            '6': ChordExtension.SIXTH,
             'm7': ChordExtension.SEVENTH,  # Minor 7th maps to SEVENTH
             'M7': ChordExtension.MAJOR_SEVENTH,
             '9': ChordExtension.NINTH
@@ -592,7 +592,7 @@ Keyboard Controls:
     Q = Diminished, W = Minor, E = Major, R = Sus4
   
   Extensions (toggle on/off):
-    A = 11th, S = Minor 7th, D = Major 7th, F = 9th
+    A = 6th, S = Minor 7th, D = Major 7th, F = 9th
   
   Root Notes (press and hold):
     Natural notes: G=C, H=D, J=E, K=F, L=G, ;=A, '=B

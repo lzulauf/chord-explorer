@@ -472,7 +472,7 @@ def main():
     parser.add_argument('--root', help='Initial root note (e.g., C, F#, C8)')
     parser.add_argument('--quality', choices=['dim', 'min', 'maj', 'sus'],
                        help='Initial chord quality')
-    parser.add_argument('--extensions', nargs='+', choices=['11', 'm7', 'M7', '9'],
+    parser.add_argument('--extensions', nargs='+', choices=['6', 'm7', 'M7', '9'],
                        help='Initial chord extensions')
     
     # Audio parameters
