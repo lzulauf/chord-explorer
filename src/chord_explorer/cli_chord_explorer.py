@@ -107,28 +107,24 @@ class ChordExplorerCLI:
         if current_chord:
             chord_name = self.explorer.get_chord_name()
             chord_notes = self.explorer.get_chord_notes()
-            playable_notes = self.explorer.get_playable_notes_with_octaves()
-            
             notes_str = ", ".join(chord_notes)
-            playable_str = ", ".join(playable_notes)
-            
-            print(f"{Fore.GREEN}♪ Current Chord: {chord_name}{Style.RESET_ALL}")
-            print(f"  Note Names: {notes_str}")
-            print(f"  Playing: {Fore.YELLOW}{playable_str}{Style.RESET_ALL}")
         else:
-            print(f"{Fore.YELLOW}♪ No chord selected{Style.RESET_ALL}")
-            print("  Press note keys: G H J K L ; ' (Return for high C)")
-        
+            chord_name = ""
+            notes_str = ""
+            
+        print(f"{Fore.GREEN}♪ Current Chord: {chord_name}{Style.RESET_ALL}")
+        print(f"  Playing: {Fore.YELLOW}{notes_str}{Style.RESET_ALL}")
         print()
         
         # Current selections
         root = self.explorer.get_root_note()
         quality = self.explorer.get_chord_quality()
         additions = self.explorer.get_additions()
-        print(f"_update_display(additions={additions})")  # Debug line
+        if self.debug_mode:
+            print(f"_update_display(additions={additions})")  # Debug line
         # Convert Interval objects to string labels for display
         addition_labels = [str(a) for a in additions]
-        print(f"Root: {root or 'None'}  |  Quality: {quality or 'None'}  |  Additions: {', '.join(addition_labels) if addition_labels else 'None'}")
+        print(f"Root: {root or 'None' :<4}  |  Quality: {quality or 'None' :<4}  |  Additions: {', '.join(addition_labels) if addition_labels else 'None'}")
         # Playback status
         mode = self.explorer.get_playback_mode().value.upper()
         status = "ACTIVE" if self.explorer.is_playback_active() else "INACTIVE"
@@ -152,7 +148,7 @@ class ChordExplorerCLI:
             print(f"  F1 = Toggle help  |  M = Toggle MIDI/Audio mode")
             print(f"  1/2 = Change waveform  |  3/4 = Adjust filter  |  5/6 = Adjust octave")
             print(f"  7/8 = Adjust strum time  |  Space = Clear all")
-            print(f"  Ctrl+R = Reset stuck keys  |  ESC = Quit{Style.RESET_ALL}")
+            print(f"  ESC = Quit{Style.RESET_ALL}")
             print(f"{Fore.YELLOW}Press F1 again to hide help{Style.RESET_ALL}")
         else:
             print(f"{Fore.CYAN}Press F1 for keyboard shortcuts, ESC to quit{Style.RESET_ALL}")
@@ -307,10 +303,10 @@ class ChordExplorerCLI:
                 self._adjust_octave(1)
                 return
             elif key_name == '7':
-                self._adjust_strum(-0.1)
+                self._adjust_strum(-0.025)
                 return
             elif key_name == '8':
-                self._adjust_strum(0.1)
+                self._adjust_strum(0.025)
                 return
             
             # Delegate to core explorer for chord keys
@@ -425,7 +421,6 @@ class ChordExplorerCLI:
             if current_chord:
                 print(f"Chord Name: {self.explorer.get_chord_name()}")
                 print(f"Note Names: {self.explorer.get_chord_notes()}")
-                print(f"Playable Notes: {self.explorer.get_playable_notes_with_octaves()}")
             else:
                 print("No chord created (no root note set)")
                 
@@ -524,8 +519,8 @@ def main():
         valid_intervals = {'6': 'M6', 'm7': 'm7', 'M7': 'M7', '9': 'M9'}
         for add in args.additions:
             if add in valid_intervals:
-                interval = Interval(valid_intervals[add])
-                cli.explorer.toggle_addition(interval)
+                interval = Interval.from_string(valid_intervals[add])
+                cli.explorer.add_addition(interval)
     
     if args.waveform:
         cli.explorer.set_waveform(args.waveform)

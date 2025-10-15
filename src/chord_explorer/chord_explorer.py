@@ -140,14 +140,16 @@ class ChordExplorer:
         """Get the current chord quality."""
         return self.selected_quality
     
-    # Addition management
-    def toggle_addition(self, interval) -> None:
-        """Toggle a chord addition (Interval)."""
-        print(f"toggle_addition({interval}, {self.selected_additions})")
+    def add_addition(self, interval) -> None:
+        """Add a chord addition (Interval)."""
+        if interval not in self.selected_additions:
+            self.selected_additions.add(interval)
+        self._update_chord()
+
+    def remove_addition(self, interval) -> None:
+        """Remove a chord addition (Interval)."""
         if interval in self.selected_additions:
             self.selected_additions.remove(interval)
-        else:
-            self.selected_additions.add(interval)
         self._update_chord()
 
     def set_additions(self, additions) -> None:
@@ -289,12 +291,21 @@ class ChordExplorer:
             'dim': ChordQuality.DIMINISHED,
             'min': ChordQuality.MINOR, 
             'maj': ChordQuality.MAJOR,
-            'sus': ChordQuality.SUSPENDED_4
+            'sus': ChordQuality.SUSPENDED_4  # Default, but may be overridden below
         }
-        
-        quality = quality_map[self.selected_quality]  # No default - should be guaranteed to exist
-        
+
         additions = list(self.selected_additions)
+
+        # Special case for sus chords: if 9th is present, use SUSPENDED_2 and remove 9th
+        if self.selected_quality == 'sus':
+            ninth = Interval('M', 9)
+            if ninth in self.selected_additions:
+                quality = ChordQuality.SUSPENDED_2
+                additions = [a for a in additions if a != ninth]
+            else:
+                quality = ChordQuality.SUSPENDED_4
+        else:
+            quality = quality_map[self.selected_quality]
         
         # Create root note with octave information
         octave = self.base_octave
@@ -436,15 +447,6 @@ class ChordExplorer:
             return [str(note) for note in self.current_chord.notes]
         return []
     
-    def get_playable_notes_with_octaves(self) -> List[str]:
-        """Get the specific notes with octaves that will be played based on current settings."""
-        if not self.current_chord:
-            return []
-        
-        # Since the chord was constructed with a root note that has octave information,
-        # all notes in the chord should already have appropriate octave information
-        return [str(note) for note in self.current_chord.notes]
-    
     def is_playback_active(self) -> bool:
         """Check if playback is currently active."""
         return self.is_playing
@@ -463,8 +465,6 @@ class ChordExplorer:
         """
         key = key.lower()
 
-        print(f"handle_key_press({key})")
-        
         # Prevent key repeat
         if key in self.pressed_keys:
             return True
@@ -493,7 +493,7 @@ class ChordExplorer:
             if key in self.active_addition_keys:
                 return True
             # Add this addition
-            self.toggle_addition(interval)
+            self.add_addition(interval)
             self.active_addition_keys.add(key)
             return True
         
@@ -535,7 +535,6 @@ class ChordExplorer:
             key: The key name (normalized to lowercase)
         """
         key = key.lower()
-        print(f"handle_key_release({key})")
         
         # Remove from pressed keys
         self.pressed_keys.discard(key)
@@ -550,7 +549,7 @@ class ChordExplorer:
         if key in self.addition_keys and key in self.active_addition_keys:
             addition_label = self.addition_keys[key]
             interval = Interval.from_string(addition_label)
-            self.toggle_addition(interval)  # Remove the addition
+            self.remove_addition(interval)  # Remove the addition
             self.active_addition_keys.remove(key)
             return True
         
