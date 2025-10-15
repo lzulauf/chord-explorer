@@ -25,6 +25,9 @@ from chord_explorer.chord_explorer import ChordExplorer, PlaybackMode
 from chord_explorer.gui.rotary_knob import RotaryKnob
 from chordelia import Chord, ChordQuality, ChordExtension, Note, NoteName
 
+from chord_explorer.playback_adapters import AudioChordPlayer, MIDIChordPlayer
+from chord_explorer.playback_interface import AudioConfig, MIDIConfig
+
 try:
     from chordelia.audio_playback import Waveform
     AUDIO_AVAILABLE = True
@@ -83,6 +86,7 @@ class InteractiveChordExplorer:
         self.filter_cutoff_var = tk.DoubleVar(value=0.8)
         self.octave_var = tk.IntVar(value=4)
         self.strum_var = tk.DoubleVar(value=0.0)
+        self.inversion_var = tk.IntVar(value=0)
         
         # Keyboard mappings
         self.chord_type_keys = {
