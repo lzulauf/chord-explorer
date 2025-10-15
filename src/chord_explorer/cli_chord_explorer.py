@@ -26,7 +26,6 @@ except ImportError:
     sys.exit(1)
 
 from chord_explorer.chord_explorer import ChordExplorer, PlaybackMode
-from chordelia.chords import ChordQuality, ChordExtension
 
 # Try to import MIDI support for device enumeration
 try:
@@ -125,11 +124,12 @@ class ChordExplorerCLI:
         # Current selections
         root = self.explorer.get_root_note()
         quality = self.explorer.get_chord_quality()
-        extensions = self.explorer.get_extensions()
-        
-        print(f"Root: {root or 'None'}  |  Quality: {quality or 'None'}  |  Extensions: {', '.join(extensions) if extensions else 'None'}")
-        
-        # Playbook status
+        additions = self.explorer.get_additions()
+        print(f"_update_display(additions={additions})")  # Debug line
+        # Convert Interval objects to string labels for display
+        addition_labels = [str(a) for a in additions]
+        print(f"Root: {root or 'None'}  |  Quality: {quality or 'None'}  |  Additions: {', '.join(addition_labels) if addition_labels else 'None'}")
+        # Playback status
         mode = self.explorer.get_playback_mode().value.upper()
         status = "ACTIVE" if self.explorer.is_playback_active() else "INACTIVE"
         color = Fore.GREEN if self.explorer.is_playback_active() else Fore.RED
@@ -321,6 +321,7 @@ class ChordExplorerCLI:
                 
         except Exception as e:
             print(f"Key press error: {e}")
+            raise
     
     def _on_key_release(self, key):
         """Handle key release events using core explorer."""
@@ -416,7 +417,7 @@ class ChordExplorerCLI:
         try:
             print(f"Root: {self.explorer.get_root_note()}")
             print(f"Quality: {self.explorer.get_chord_quality()}")
-            print(f"Extensions: {self.explorer.get_extensions()}")
+            print(f"Additions: {self.explorer.get_additions()}")
             print(f"Base Octave: {self.explorer.base_octave}")
             print(f"High Octave Selected: {self.explorer.high_octave_selected}")
             
@@ -472,8 +473,8 @@ def main():
     parser.add_argument('--root', help='Initial root note (e.g., C, F#, C8)')
     parser.add_argument('--quality', choices=['dim', 'min', 'maj', 'sus'],
                        help='Initial chord quality')
-    parser.add_argument('--extensions', nargs='+', choices=['6', 'm7', 'M7', '9'],
-                       help='Initial chord extensions')
+    parser.add_argument('--additions', nargs='+', choices=['6', 'm7', 'M7', '9'],
+                       help='Initial chord additions')
     
     # Audio parameters
     parser.add_argument('--waveform', choices=['Sine', 'Square', 'Sawtooth', 'Triangle'],
@@ -518,9 +519,13 @@ def main():
     if args.quality:
         cli.explorer.set_chord_quality(args.quality)
     
-    if args.extensions:
-        for ext in args.extensions:
-            cli.explorer.toggle_extension(ext)
+    if args.additions:
+        from chordelia.intervals import Interval
+        valid_intervals = {'6': 'M6', 'm7': 'm7', 'M7': 'M7', '9': 'M9'}
+        for add in args.additions:
+            if add in valid_intervals:
+                interval = Interval(valid_intervals[add])
+                cli.explorer.toggle_addition(interval)
     
     if args.waveform:
         cli.explorer.set_waveform(args.waveform)

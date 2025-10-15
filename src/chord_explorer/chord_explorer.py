@@ -2,20 +2,21 @@
 Core chord exploration logic separated from UI concerns.
 
 This module contains the ChordExplorer class which handles:
-- Chord construction from root notes, qualities, and extensions
+- Chord construction from root notes, qualities, and additions
 - Playback management through the unified interface
 - State management for current selections
 - Musical logic for chord progression and theory
 """
 
-from typing import Optional, Set, List, Dict, Callable, Any
+from typing import Optional, Set, List, Callable
 from enum import Enum
 import threading
-import time
 
 from chordelia.chords import Chord, ChordQuality, ChordExtension
+from chordelia.intervals import Interval
 from chordelia.notes import Note
-from chord_explorer.playback_interface import ChordPlayer, AudioConfig, MIDIConfig
+
+from chord_explorer.playback_interface import AudioConfig, MIDIConfig
 from chord_explorer.playback_adapters import AudioChordPlayer, MIDIChordPlayer
 
 
@@ -35,30 +36,30 @@ class ChordExplorer:
     
     def __init__(self):
         # Current chord state
-        self.selected_root: Optional[str] = None
-        self.selected_quality: Optional[str] = None  # 'dim', 'min', 'maj', 'sus'
-        self.selected_extensions: Set[str] = set()  # {'6', 'm7', 'M7', '9'}
-        self.high_octave_selected: bool = False
-        
+        self.selected_root = None
+        self.selected_quality = None  # 'dim', 'min', 'maj', 'sus'
+        self.selected_additions = set()  # Set[Interval]
+        self.high_octave_selected = False
+
         # Playback state
-        self.is_playing: bool = False
-        self.playback_mode: PlaybackMode = PlaybackMode.MIDI
-        self.current_player: Optional[ChordPlayer] = None
-        self.current_chord: Optional[Chord] = None
-        
+        self.is_playing = False
+        self.playback_mode = PlaybackMode.MIDI
+        self.current_player = None
+        self.current_chord = None
+
         # Audio parameters
-        self.waveform_name: str = "Sine"
-        self.filter_cutoff: float = 0.8  # 0.1-1.0 range
-        self.base_octave: int = 4
-        self.strum_time: float = 0.0  # seconds
-        
+        self.waveform_name = "Sine"
+        self.filter_cutoff = 0.8  # 0.1-1.0 range
+        self.base_octave = 4
+        self.strum_time = 0.0  # seconds
+
         # MIDI parameters  
-        self.midi_port: Optional[str] = None
-        self.midi_velocity: int = 64
-        self.midi_channel: int = 0
-        
+        self.midi_port = None
+        self.midi_velocity = 64
+        self.midi_channel = 0
+
         # Timers for strum effects
-        self._strum_timers: List[threading.Timer] = []
+        self._strum_timers = []
         
         # Callbacks for UI updates
         self._chord_change_callbacks: List[Callable[[Optional[Chord]], None]] = []
@@ -68,8 +69,8 @@ class ChordExplorer:
         self.chord_type_keys = {
             'q': 'dim', 'w': 'min', 'e': 'maj', 'r': 'sus'
         }
-        self.extension_keys = {
-            'a': '6', 's': 'm7', 'd': 'M7', 'f': '9'
+        self.addition_keys = {
+            'a': 'M6', 's': 'm7', 'd': 'M7', 'f': 'M9'
         }
         self.note_keys = {
             # Natural notes (white keys)
@@ -83,9 +84,9 @@ class ChordExplorer:
         self.pressed_keys: Set[str] = set()
         
         # Track which keys are actively controlling the current state
-        self.active_chord_type_key: Optional[str] = None
-        self.active_extension_keys: Set[str] = set()
-        self.active_root_key: Optional[str] = None
+        self.active_chord_type_key = None
+        self.active_addition_keys = set()
+        self.active_root_key = None
     
     def add_chord_change_callback(self, callback: Callable[[Optional[Chord]], None]) -> None:
         """Add a callback that gets called when the current chord changes."""
@@ -139,29 +140,31 @@ class ChordExplorer:
         """Get the current chord quality."""
         return self.selected_quality
     
-    # Extension management
-    def toggle_extension(self, extension: str) -> None:
-        """Toggle a chord extension ('6', 'm7', 'M7', '9')."""
-        if extension in self.selected_extensions:
-            self.selected_extensions.remove(extension)
+    # Addition management
+    def toggle_addition(self, interval) -> None:
+        """Toggle a chord addition (Interval)."""
+        print(f"toggle_addition({interval}, {self.selected_additions})")
+        if interval in self.selected_additions:
+            self.selected_additions.remove(interval)
         else:
-            self.selected_extensions.add(extension)
+            self.selected_additions.add(interval)
         self._update_chord()
-    
-    def set_extensions(self, extensions: Set[str]) -> None:
-        """Set all chord extensions at once."""
-        self.selected_extensions = extensions.copy()
+
+    def set_additions(self, additions) -> None:
+        """Set all chord additions at once (Set[Interval])."""
+        print(f"set_additions({additions})")
+        self.selected_additions = set(additions)
         self._update_chord()
-    
-    def get_extensions(self) -> Set[str]:
-        """Get the current chord extensions."""
-        return self.selected_extensions.copy()
+
+    def get_additions(self):
+        """Get the current chord additions (Set[Interval])."""
+        return set(self.selected_additions)
     
     def clear_selection(self) -> None:
         """Clear all chord selections."""
         self.selected_root = None
         self.selected_quality = None
-        self.selected_extensions.clear()
+        self.selected_additions.clear()
         self.high_octave_selected = False
         self._update_chord()
     
@@ -291,27 +294,15 @@ class ChordExplorer:
         
         quality = quality_map[self.selected_quality]  # No default - should be guaranteed to exist
         
-        # Map extension strings to ChordExtension enum
-        extension_map = {
-            '6': ChordExtension.SIXTH,
-            'm7': ChordExtension.SEVENTH,  # Minor 7th maps to SEVENTH
-            'M7': ChordExtension.MAJOR_SEVENTH,
-            '9': ChordExtension.NINTH
-        }
-        
-        extensions = [extension_map[ext] for ext in self.selected_extensions 
-                     if ext in extension_map]
+        additions = list(self.selected_additions)
         
         # Create root note with octave information
-        from chordelia.notes import Note
         octave = self.base_octave
         if self.high_octave_selected:
             octave += 1
-        
         root_with_octave = Note(self.selected_root).with_octave(octave)
-        
         # Create chord with root note that has octave information
-        chord = Chord(root_with_octave, quality, extensions)
+        chord = Chord(root_with_octave, quality, additions=additions)
         return chord
     
     def _play_current_chord(self) -> None:
@@ -344,15 +335,14 @@ class ChordExplorer:
             return
         
         # Start with just the root note
-        from chordelia.chords import Chord as ChordClass
-        root_chord = ChordClass.from_notes([chord_notes[0]], bass_note=chord.bass_note)
+        root_chord = Chord.from_notes([chord_notes[0]], bass_note=chord.bass_note)
         self.current_player.play_chord(root_chord)
         
         # Schedule additional notes
         for i in range(1, len(chord_notes)):
             delay = self.strum_time * i
             notes_to_play = chord_notes[:i+1]
-            partial_chord = ChordClass.from_notes(notes_to_play, bass_note=chord.bass_note)
+            partial_chord = Chord.from_notes(notes_to_play, bass_note=chord.bass_note)
             
             timer = threading.Timer(delay, lambda c=partial_chord: 
                                   self.current_player.play_chord(c) if self.current_player else None)
@@ -472,6 +462,8 @@ class ChordExplorer:
             key: The key name (normalized to lowercase)
         """
         key = key.lower()
+
+        print(f"handle_key_press({key})")
         
         # Prevent key repeat
         if key in self.pressed_keys:
@@ -493,17 +485,16 @@ class ChordExplorer:
             self.active_chord_type_key = key
             return True
         
-        # Handle extension keys (press/hold behavior)
-        if key in self.extension_keys:
-            extension = self.extension_keys[key]
-            
+        # Handle addition keys (press/hold behavior)
+        if key in self.addition_keys:
+            addition_label = self.addition_keys[key]
+            interval = Interval.from_string(addition_label)
             # Ignore if already pressed (key repeat)
-            if key in self.active_extension_keys:
+            if key in self.active_addition_keys:
                 return True
-            
-            # Add this extension
-            self.toggle_extension(extension)
-            self.active_extension_keys.add(key)
+            # Add this addition
+            self.toggle_addition(interval)
+            self.active_addition_keys.add(key)
             return True
         
         # Handle root note keys
@@ -544,6 +535,7 @@ class ChordExplorer:
             key: The key name (normalized to lowercase)
         """
         key = key.lower()
+        print(f"handle_key_release({key})")
         
         # Remove from pressed keys
         self.pressed_keys.discard(key)
@@ -554,11 +546,12 @@ class ChordExplorer:
             self.active_chord_type_key = None
             return True
         
-        # Handle extension key release
-        if key in self.extension_keys and key in self.active_extension_keys:
-            extension = self.extension_keys[key]
-            self.toggle_extension(extension)  # Remove the extension
-            self.active_extension_keys.remove(key)
+        # Handle addition key release
+        if key in self.addition_keys and key in self.active_addition_keys:
+            addition_label = self.addition_keys[key]
+            interval = Interval.from_string(addition_label)
+            self.toggle_addition(interval)  # Remove the addition
+            self.active_addition_keys.remove(key)
             return True
         
         # Handle root note key release
@@ -582,7 +575,7 @@ class ChordExplorer:
             self.set_root_note(None)
             self.active_root_key = None
             
-        # Note: Don't clear extension keys as they have persistent toggle behavior
+        # Note: Don't clear addition keys as they have persistent toggle behavior
     
     def get_keyboard_help(self) -> str:
         """Get a help string describing keyboard controls."""
@@ -591,7 +584,7 @@ Keyboard Controls:
   Chord Types (press and hold):
     Q = Diminished, W = Minor, E = Major, R = Sus4
   
-  Extensions (toggle on/off):
+  Additions (toggle on/off):
     A = 6th, S = Minor 7th, D = Major 7th, F = 9th
   
   Root Notes (press and hold):
