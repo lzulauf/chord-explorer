@@ -21,7 +21,7 @@ from tkinter import ttk, messagebox
 import threading
 import time
 
-from chord_explorer.chord_explorer import ChordExplorer, PlaybackMode
+from chord_explorer.chord_explorer import ChordExplorer, PlaybackMode, ArpMode
 from chord_explorer.gui.rotary_knob import RotaryKnob
 from chordelia import Chord, ChordQuality, ChordExtension, Note, NoteName
 
@@ -296,6 +296,47 @@ class InteractiveChordExplorer:
             default_index=0, callback=self._on_chord_change
         )
         self.inversion_knob.grid(row=1, column=0, padx=10)
+        
+        # Arpeggiator controls frame
+        arp_frame = tk.Frame(right_knobs_frame, bg=self.bg_color)
+        arp_frame.grid(row=1, column=1, padx=10)
+
+        # Arpeggiator enable checkbox
+        self.arp_enabled_var = tk.BooleanVar(value=self.explorer.arp_enabled)
+        self.arp_check = tk.Checkbutton(
+            arp_frame, text="Arpeggiator",
+            variable=self.arp_enabled_var,
+            command=self._on_arp_change,
+            bg=self.widget_bg, fg=self.text_color,
+            selectcolor='#555555'
+        )
+        self.arp_check.pack(padx=2, pady=2)
+
+        # Arp time knob
+        arp_time_values = ["0.02s", "0.05s", "0.08s", "0.12s", "0.16s", "0.20s"]
+        self.arp_time_knob = RotaryKnob(
+            arp_frame, "Arp Time", arp_time_values,
+            default_index=3, callback=self._on_arp_change
+        )
+        self.arp_time_knob.pack(padx=2, pady=2)
+
+        # Arp octaves knob
+        arp_octave_values = [str(i) for i in range(1, 7)]
+        self.arp_octaves_knob = RotaryKnob(
+            arp_frame, "Octaves", arp_octave_values,
+            default_index=0, callback=self._on_arp_change
+        )
+        self.arp_octaves_knob.pack(padx=2, pady=2)
+
+        # Arp mode selector
+        mode_values = [m.name for m in ArpMode]
+        self.arp_mode_var = tk.StringVar(value=self.explorer.arp_mode.name)
+        self.arp_mode_combo = ttk.Combobox(
+            arp_frame, textvariable=self.arp_mode_var,
+            values=mode_values, state='readonly', width=10
+        )
+        self.arp_mode_combo.bind('<<ComboboxSelected>>', lambda e: self._on_arp_change())
+        self.arp_mode_combo.pack(padx=2, pady=2)
         
     def _create_bottom_section(self):
         """Create the bottom section with chord buttons and keyboard."""
@@ -792,6 +833,41 @@ class InteractiveChordExplorer:
                 self.current_player.set_filter_cutoff(filter_cutoff)
         
         # Update chord display and play if needed
+        if self.is_playing:
+            self._play_current_chord()
+
+    def _on_arp_change(self, value=None):
+        """Handle arpeggiator UI changes and apply to core explorer."""
+        # Read enabled state
+        enabled = False
+        try:
+            enabled = bool(self.arp_enabled_var.get())
+        except Exception:
+            enabled = False
+
+        # Read time from knob (e.g. "0.12s")
+        try:
+            time_text = self.arp_time_knob.get_value()
+            arp_time = float(time_text.replace('s', ''))
+        except Exception:
+            arp_time = getattr(self.explorer, 'arp_time', 0.12)
+
+        # Read octaves
+        try:
+            octaves = int(self.arp_octaves_knob.get_value())
+        except Exception:
+            octaves = getattr(self.explorer, 'arp_octaves', 1)
+
+        # Read mode
+        try:
+            mode_name = self.arp_mode_var.get()
+            mode = ArpMode[mode_name]
+        except Exception:
+            mode = getattr(self.explorer, 'arp_mode', ArpMode.UP)
+
+        # Apply to explorer
+        self.explorer.set_arpeggiator(enabled, time=arp_time, mode=mode, octaves=octaves)
+        # If UI requests playback update
         if self.is_playing:
             self._play_current_chord()
     

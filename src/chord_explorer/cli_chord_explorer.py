@@ -25,7 +25,7 @@ except ImportError:
     print("pip install pynput colorama")
     sys.exit(1)
 
-from chord_explorer.chord_explorer import ChordExplorer, PlaybackMode
+from chord_explorer.chord_explorer import ChordExplorer, PlaybackMode, ArpMode
 
 # Try to import MIDI support for device enumeration
 try:
@@ -136,6 +136,13 @@ class ChordExplorerCLI:
         print("Parameters:")
         print(f"  Waveform: {self.explorer.waveform_name}  |  Filter: {self.explorer.filter_cutoff:.1f}")
         print(f"  Octave: {self.explorer.base_octave}  |  Strum: {self.explorer.strum_time}s")
+        # Arpeggiator status
+        arp_status = 'ON' if getattr(self.explorer, 'arp_enabled', False) else 'OFF'
+        arp_time = getattr(self.explorer, 'arp_time', 0.0)
+        arp_mode = getattr(self.explorer, 'arp_mode', None)
+        arp_octaves = getattr(self.explorer, 'arp_octaves', 1)
+        arp_mode_name = arp_mode.name if arp_mode is not None else 'N/A'
+        print(f"  Arpeggiator: {arp_status}  |  Time: {arp_time:.3f}s  |  Mode: {arp_mode_name}  |  Octaves: {arp_octaves}")
         if self.explorer.midi_port:
             print(f"  MIDI Port: {self.explorer.midi_port}")
         
@@ -148,6 +155,8 @@ class ChordExplorerCLI:
             print(f"  F1 = Toggle help  |  M = Toggle MIDI/Audio mode")
             print(f"  1/2 = Change waveform  |  3/4 = Adjust filter  |  5/6 = Adjust octave")
             print(f"  7/8 = Adjust strum time  |  Space = Clear all")
+            print(f"  V = Toggle arpeggiator  |  ,/. = Adjust arp time  |  N = Cycle arp mode")
+            print(f"  B/T = Decrease/Increase arp octaves")
             print(f"  ESC = Quit{Style.RESET_ALL}")
             print(f"{Fore.YELLOW}Press F1 again to hide help{Style.RESET_ALL}")
         else:
@@ -296,6 +305,53 @@ class ChordExplorerCLI:
             elif key_name == '8':
                 self._adjust_strum(0.025)
                 return
+            elif key_name == 'v':
+                # Toggle arpeggiator on/off
+                if not self.explorer.arp_enabled:
+                    if self.explorer.arp_time <= 0:
+                        self.explorer.arp_time = 0.12
+                    self.explorer.set_arpeggiator(True)
+                else:
+                    self.explorer.set_arpeggiator(False)
+                self._update_display()
+                return
+            elif key_name == ',':
+                # decrease arp time
+                self.explorer.arp_time = max(0.01, round(self.explorer.arp_time - 0.02, 3))
+                if self.explorer.arp_enabled:
+                    self.explorer.set_arpeggiator(True, time=self.explorer.arp_time)
+                self._update_display()
+                return
+            elif key_name == '.':
+                # increase arp time
+                self.explorer.arp_time = round(self.explorer.arp_time + 0.02, 3)
+                if self.explorer.arp_enabled:
+                    self.explorer.set_arpeggiator(True, time=self.explorer.arp_time)
+                self._update_display()
+                return
+            elif key_name == 'b':
+                # decrease arp octaves
+                self.explorer.arp_octaves = max(1, int(self.explorer.arp_octaves) - 1)
+                if self.explorer.arp_enabled:
+                    self.explorer.set_arpeggiator(True, octaves=self.explorer.arp_octaves)
+                self._update_display()
+                return
+            elif key_name == 't':
+                # increase arp octaves
+                self.explorer.arp_octaves = min(8, int(self.explorer.arp_octaves) + 1)
+                if self.explorer.arp_enabled:
+                    self.explorer.set_arpeggiator(True, octaves=self.explorer.arp_octaves)
+                self._update_display()
+                return
+            elif key_name == 'n':
+                # cycle arp mode
+                modes = [ArpMode.UP, ArpMode.DOWN, ArpMode.UP_DOWN, ArpMode.RANDOM]
+                idx = modes.index(self.explorer.arp_mode) if self.explorer.arp_mode in modes else 0
+                self.explorer.arp_mode = modes[(idx + 1) % len(modes)]
+                if self.explorer.arp_enabled:
+                    self.explorer.set_arpeggiator(True, mode=self.explorer.arp_mode)
+                self._update_display()
+                return
             # Inversion controls: 9/0 to decrease/increase inversion
             elif key_name == '9':
                 self._adjust_inversion(-1)
@@ -309,6 +365,7 @@ class ChordExplorerCLI:
         except Exception as e:
             print(f"Key press error: {e}")
             raise
+
     def _adjust_inversion(self, delta: int):
         """Adjust chord inversion (0=root, 1=1st, ...)."""
         # Assume self.explorer has inversion_index and set_inversion_index

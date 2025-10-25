@@ -11,6 +11,7 @@ This module contains the ChordExplorer class which handles:
 from typing import Optional, Set, List, Callable
 from enum import Enum
 import threading
+import random
 
 from chordelia.chords import Chord, ChordQuality, ChordExtension
 from chordelia.intervals import Interval
@@ -24,6 +25,14 @@ class PlaybackMode(Enum):
     """Playback mode options."""
     AUDIO = "audio"
     MIDI = "midi"
+
+
+class ArpMode(Enum):
+    """Arpeggiator playback patterns."""
+    UP = "up"
+    DOWN = "down"
+    UP_DOWN = "up_down"
+    RANDOM = "random"
 
 
 class ChordExplorer:
@@ -63,6 +72,14 @@ class ChordExplorer:
 
         # Timers for strum effects
         self._strum_timers = []
+        # Arpeggiator state
+        self.arp_enabled = False
+        self.arp_time = 0.0  # seconds between arp notes; 0 disables
+        self.arp_mode = ArpMode.UP
+        self.arp_octaves = 1  # how many octaves the arpeggio spans
+        self._arp_timer = None
+        self._arp_notes = []
+        self._arp_index = 0
         
         # Callbacks for UI updates
         self._chord_change_callbacks: List[Callable[[Optional[Chord]], None]] = []
@@ -332,7 +349,11 @@ class ChordExplorer:
         if not self.current_chord:
             self._send_silence()
             return
-        
+        # Arpeggiator takes precedence over strum if enabled
+        if self.arp_enabled and self.arp_time > 0:
+            self._start_arp_sequence(self.current_chord)
+            return
+
         # Use strum effect based on mode
         if self.strum_time > 0:
             self._start_strum_sequence(self.current_chord)
@@ -373,6 +394,129 @@ class ChordExplorer:
         for timer in self._strum_timers:
             timer.cancel()
         self._strum_timers.clear()
+        # Also stop any arpeggiator sequence
+        try:
+            if hasattr(self, '_stop_arp_sequence'):
+                self._stop_arp_sequence()
+        except Exception:
+            pass
+
+    def set_arpeggiator(self, enabled: Optional[bool] = None, time: Optional[float] = None, mode: Optional[ArpMode] = None, octaves: Optional[int] = None) -> None:
+        """Enable/disable and optionally configure the arpeggiator.
+
+        - enabled: True to enable, False to disable
+        - time: seconds between arp notes (optional)
+        - mode: ArpMode to use (optional)
+        """
+        if time is not None:
+            self.arp_time = float(time)
+        if mode is not None:
+            self.arp_mode = mode
+        if octaves is not None:
+            self.arp_octaves = max(1, min(8, octaves))
+        if enabled is not None:
+            self.arp_enabled = bool(enabled)
+            if not self.arp_enabled:
+                self._stop_arp_sequence()
+            # if enabling while playing, start arp
+            if self.arp_enabled and self.is_playing and self.current_chord:
+                self._start_arp_sequence(self.current_chord)
+
+    def _stop_arp_sequence(self) -> None:
+        """Stop any ongoing arpeggiator timers/sequence."""
+        try:
+            if self._arp_timer:
+                self._arp_timer.cancel()
+        except Exception:
+            pass
+        self._arp_timer = None
+        self._arp_notes = []
+        self._arp_index = 0
+
+    def _start_arp_sequence(self, chord: Chord) -> None:
+        """Start arpeggiating the given chord according to arp settings."""
+        # Stop existing arp if any
+        self._stop_arp_sequence()
+        if not chord or not chord.notes or self.arp_time <= 0:
+            return
+        original_notes = list(chord.notes)
+
+        # Build a pool of notes across the requested number of octaves
+        pool = []
+        for octave_offset in range(max(1, int(self.arp_octaves))):
+            for n in original_notes:
+                try:
+                    base_oct = n.octave if getattr(n, 'octave', None) is not None else self.base_octave
+                except Exception:
+                    base_oct = self.base_octave
+                pool.append(n.with_octave(base_oct + octave_offset))
+
+        if not pool:
+            return
+
+        if self.arp_mode == ArpMode.UP:
+            seq = pool
+        elif self.arp_mode == ArpMode.DOWN:
+            seq = list(reversed(pool))
+        elif self.arp_mode == ArpMode.RANDOM:
+            # For random mode we keep the full pool but selection happens per-step
+            seq = pool
+        else:  # UP_DOWN
+            up = pool
+            down = list(reversed(pool))
+            if len(pool) <= 2:
+                seq = up + down
+            else:
+                # avoid repeating terminal notes when reversing
+                seq = up + down[1:-1]
+
+        if not seq:
+            return
+
+        self._arp_notes = seq
+        self._arp_index = 0
+        # play first step immediately
+        self._arp_step(chord)
+
+    def _arp_step(self, chord: Chord) -> None:
+        """Play one step of the arpeggiator and schedule the next."""
+        # stop if playback stopped or player missing
+        if not self.is_playing or not self.current_player or not self.current_chord:
+            self._stop_arp_sequence()
+            return
+        # stop if chord changed
+        if chord is not self.current_chord:
+            self._stop_arp_sequence()
+            return
+        if not self._arp_notes:
+            self._stop_arp_sequence()
+            return
+
+        if self.arp_mode == ArpMode.RANDOM:
+            note = random.choice(self._arp_notes)
+        else:
+            note = self._arp_notes[self._arp_index]
+        # create a single-note chord for the step
+        single = Chord.from_notes([note])
+        # play (assumes player replaces previous sounding notes on play_chord)
+        try:
+            self.current_player.play_chord(single)
+        except Exception:
+            # if play fails, stop arp to avoid runaway timers
+            self._stop_arp_sequence()
+            return
+
+        # advance index for non-random modes
+        if self.arp_mode != ArpMode.RANDOM:
+            self._arp_index = (self._arp_index + 1) % len(self._arp_notes)
+
+        # schedule next
+        try:
+            if self.arp_time > 0:
+                self._arp_timer = threading.Timer(self.arp_time, lambda: self._arp_step(chord))
+                self._arp_timer.start()
+        except Exception as e:
+            self._notify_error(f"Arpeggiator scheduling failed: {e}")
     
     def _start_midi_playback(self) -> None:
         """Initialize MIDI playback."""
@@ -525,6 +669,43 @@ class ChordExplorer:
         elif key == 'x':  # Increase octave  
             self.set_base_octave(min(8, self.base_octave + 1))
             return True
+        # Arpeggiator controls
+        elif key == 'v':  # Toggle arpeggiator on/off
+            if not self.arp_enabled:
+                # set a sensible default if not configured
+                if self.arp_time <= 0:
+                    self.arp_time = 0.12
+                self.set_arpeggiator(True)
+            else:
+                self.set_arpeggiator(False)
+            return True
+        elif key == ',':  # decrease arp time
+            self.arp_time = max(0.01, round(self.arp_time - 0.02, 3))
+            if self.arp_enabled:
+                self.set_arpeggiator(True, time=self.arp_time)
+            return True
+        elif key == '.':  # increase arp time
+            self.arp_time = round(self.arp_time + 0.02, 3)
+            if self.arp_enabled:
+                self.set_arpeggiator(True, time=self.arp_time)
+            return True
+        elif key == 'm':  # cycle arp mode
+            modes = [ArpMode.UP, ArpMode.DOWN, ArpMode.UP_DOWN, ArpMode.RANDOM]
+            idx = modes.index(self.arp_mode) if self.arp_mode in modes else 0
+            self.arp_mode = modes[(idx + 1) % len(modes)]
+            if self.arp_enabled:
+                self.set_arpeggiator(True, mode=self.arp_mode)
+            return True
+        elif key == 'b':  # decrease arp octaves
+            self.arp_octaves = max(1, int(self.arp_octaves) - 1)
+            if self.arp_enabled:
+                self.set_arpeggiator(True, octaves=self.arp_octaves)
+            return True
+        elif key == 't':  # increase arp octaves
+            self.arp_octaves = min(8, int(self.arp_octaves) + 1)
+            if self.arp_enabled:
+                self.set_arpeggiator(True, octaves=self.arp_octaves)
+            return True
         elif key == 'c':  # Clear all selections
             self.clear_selection()
             return True
@@ -583,7 +764,7 @@ class ChordExplorer:
             self.active_root_key = None
             
         # Note: Don't clear addition keys as they have persistent toggle behavior
-    
+
     def get_keyboard_help(self) -> str:
         """Get a help string describing keyboard controls."""
         return """
@@ -603,5 +784,9 @@ Keyboard Controls:
     Z/X = Decrease/Increase octave
     C = Clear all selections
     Space = Toggle MIDI/Audio mode
+        V = Toggle arpeggiator on/off
+        ,/. = Decrease/Increase arpeggiator time
+    M = Cycle arpeggiator mode (up/down/up-down/random)
+    B/T = Decrease/Increase arpeggiator octaves
     ESC = Quit
         """
