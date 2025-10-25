@@ -250,28 +250,17 @@ class ChordExplorerCLI:
     def _on_key_press(self, key):
         """Handle key press events using core explorer."""
         try:
-            # Convert pynput key to string name
             key_name = self._get_key_name(key)
-            
-            # Update activity tracking
             self.last_key_activity = time.time()
-            
-            # Debug output if enabled
             if self.debug_mode:
                 print(f"DEBUG: Key PRESS  '{key_name}', pressed_keys BEFORE: {self.explorer.pressed_keys}")
-            
-            # With pynput, we should get proper key release events, so no workarounds needed
-            
-            # Track modifier keys
             if key_name == 'ctrl':
                 self.ctrl_pressed = True
                 return
-            
-            # Handle CLI-specific keys first (non-conflicting with chord keys)
             if key_name == 'esc':
                 self.running = False
-                return False  # Stop the pynput listener
-            elif key_name == 'f1':  # Use F1 for help to avoid conflict with H=D note
+                return False
+            elif key_name == 'f1':
                 self._toggle_help()
                 return
             elif key_name == 'space':
@@ -280,10 +269,9 @@ class ChordExplorerCLI:
             elif key_name == 'm':
                 self._toggle_playback_mode()
                 return
-            elif key_name == 'r' and self.ctrl_pressed:  # Ctrl+R to reset stuck keys
+            elif key_name == 'r' and self.ctrl_pressed:
                 self._reset_stuck_keys()
                 return
-            # Parameter controls using number keys
             elif key_name == '1':
                 self._change_waveform(-1)
                 return
@@ -308,16 +296,25 @@ class ChordExplorerCLI:
             elif key_name == '8':
                 self._adjust_strum(0.025)
                 return
-            
-            # Delegate to core explorer for chord keys
+            # Inversion controls: 9/0 to decrease/increase inversion
+            elif key_name == '9':
+                self._adjust_inversion(-1)
+                return
+            elif key_name == '0':
+                self._adjust_inversion(1)
+                return
             handled = self.explorer.handle_key_press(key_name)
-            
             if handled:
                 self._update_display()
-                
         except Exception as e:
             print(f"Key press error: {e}")
             raise
+    def _adjust_inversion(self, delta: int):
+        """Adjust chord inversion (0=root, 1=1st, ...)."""
+        # Assume self.explorer has inversion_index and set_inversion_index
+        new_value = self.explorer.inversion_index + delta
+        self.explorer.set_inversion_index(new_value)
+        self._update_display()
     
     def _on_key_release(self, key):
         """Handle key release events using core explorer."""

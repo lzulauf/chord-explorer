@@ -41,6 +41,9 @@ class ChordExplorer:
         self.selected_additions = set()  # Set[Interval]
         self.high_octave_selected = False
 
+        # Inversion state
+        self.inversion_index = 0  # 0=root, 1=1st, 2=2nd, 3=3rd
+
         # Playback state
         self.is_playing = False
         self.playback_mode = PlaybackMode.MIDI
@@ -190,6 +193,11 @@ class ChordExplorer:
         """Set strum time in seconds."""
         self.strum_time = strum_seconds
     
+    def set_inversion_index(self, index: int) -> None:
+        """Set the chord inversion index."""
+        self.inversion_index = index
+        self._update_chord()
+
     # MIDI parameters
     def set_midi_port(self, port_name: Optional[str]) -> None:
         """Set MIDI output port."""
@@ -313,7 +321,7 @@ class ChordExplorer:
             octave += 1
         root_with_octave = Note(self.selected_root).with_octave(octave)
         # Create chord with root note that has octave information
-        chord = Chord(root_with_octave, quality, additions=additions)
+        chord = Chord(root_with_octave, quality, additions=additions, inversion=self.inversion_index)
         return chord
     
     def _play_current_chord(self) -> None:
